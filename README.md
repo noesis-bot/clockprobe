@@ -35,14 +35,16 @@ and the test was red every night between 00:00 and 01:00 Berlin time. A sweep ov
 ## How it works
 
 - **Clock:** [libfaketime](https://github.com/wolfcw/libfaketime) is preloaded into the test command (`LD_PRELOAD` on Linux) with a
-  relative offset (`FAKETIME="+N"` or `"-N"`); per the libfaketime docs, the clock then keeps running from the shifted start and child processes inherit
-  it. `TZ` is set per scenario when an IANA zone name is known.
+  relative offset (`FAKETIME="+N"` or `"-N"`); the clock then keeps running from the shifted start, and on Linux child processes inherit it as long as the environment is passed
+  on (measured with python3 started through `/bin/sh` and `sh -c`, libfaketime 0.9.10, see [docs/measurements](docs/measurements/)).
+  Statically linked programs keep the real time (measured); by how preloading works, so presumably do setuid programs and programs
+  that read the clock without libc, such as Go (not measured). `TZ` is set per scenario when an IANA zone name is known.
 - **Scenarios:** by default days ahead (+1d, +7d, +31d), around the next local midnight, the first of next month, New Year, 30 minutes
   after the next DST change (only with an IANA zone name and a change within 400 days), and the base time seen from UTC,
   Pacific/Kiritimati (UTC+14) and Pacific/Pago_Pago (UTC−11), each skipped when the base zone has the same name (UTC aliases count as UTC). `clockprobe --list` prints the exact list for your zone; `--at` and `--zone` choose
   your own.
 - **Baseline:** the suite first runs at the base time, twice by default (`--baseline-runs`). Tests red or unstable there are listed apart and not judged;
-  unless `--no-confirm` is given, a test red there in the run's file-time mode (unshifted unless `--fake-stat`) and passing when
+  unless `--no-confirm` is given, a test red there in the run's file-time mode (`stat()` reports file times unshifted unless `--fake-stat`) and passing when
   re-run in the other mode counts as green and is judged, and is also listed as a likely file-time artefact.
 - **Flip point:** for flips after the base time in the base zone, `clockprobe` bisects (unless `--resolution 0`) to a change to red
   (not necessarily the first one) within `--resolution` (default 1h). A step in which the test is skipped or has no result counts as green; unless
@@ -50,7 +52,8 @@ and the test was red every night between 00:00 and 01:00 Berlin time. A sweep ov
   command starts at the scenario moment or up to about a second after it (the offset is rounded up to whole seconds), in scenario
   runs and bisection steps alike, and its clock keeps running, so the flip point is measured at the start of the command that
   runs the test; for a long command, such as a whole JUnit suite, it can be off by up to that command's run time.
-- **File times:** shifting file timestamps or not can both cause false alarms. By default they are not shifted; red results of
+- **File times:** shifting file timestamps or not can both cause false alarms. By default what `stat()` reports is not shifted (`--fake-stat` shifts it; what the test writes to disk can be shifted in both
+  modes, see Limits); red results of
   baseline and scenario runs are re-run with the other mode, and a test green at the base time that passes there is not counted as a
   flip but reported apart as a likely file-time artefact (`--no-confirm` skips this).
 - **`--copy`** runs every pass in a fresh copy of the working directory, for suites that write into their checkout.
@@ -86,9 +89,18 @@ are in `clockprobe --help`, with examples of the scenario specs (relative specs 
 - **Cost:** every scenario runs the whole suite once, plus two baseline runs, a few bisection runs per flipped test, a re-run of red
   results in the other file-time mode, and one run without libfaketime of the tests red at the base time. With `--junit` every
   bisection and re-run repeats the whole suite.
-- **What libfaketime cannot reach** (per its docs): statically linked binaries and services outside the process tree (a database server, a remote API) keep the real time.
-- **Tests that set `LD_PRELOAD` themselves** start subprocesses without libfaketime, and the mix of real and shifted time can fail.
-  This was the one false alarm in the suite this tool was built for.
+- **What libfaketime cannot reach:** statically linked binaries keep the real time (measured), and so do services outside the process
+  tree (a database server, a remote API), since `clockprobe` only changes the environment of the test command.
+- **File times set to "now" by the test can be shifted on disk.** The file-time mode changes what `stat()`, `lstat()` and `fstat()` report, not what `statx()` or `fstatat()` report
+  (measured with libfaketime 0.9.10 and glibc 2.39; other versions may differ);
+  GNU `stat`, `ls -l` and `find -printf` showed the real time even with `--fake-stat` (measured); in the measured
+  cases it did not change what was written. A file the test merely writes kept the real mtime on disk in both modes, but GNU `touch`
+  (coreutils 9.4) on a new file and `os.utime()` without times (utimensat with the current time) inside the test wrote the shifted time in both modes, so without `--copy` a test that touches files in its checkout
+  can leave shifted timestamps there (measured with `+10` days; other ways of setting file times were not measured).
+- **Tests that replace or remove `LD_PRELOAD`** (on Linux; on macOS `clockprobe` sets `DYLD_INSERT_LIBRARIES` instead, not measured) start subprocesses without libfaketime, and the mix of real and shifted time can fail.
+  This was the one false alarm in the suite this tool was built for. A test that adds its own library before or after the inherited
+  `$LD_PRELOAD`, or passes it on unchanged, keeps libfaketime (measured with `libm.so.6`; libraries that intercept time functions
+  themselves were not measured).
 - **Not a flaky-test detector.** Two baseline runs keep obvious flakes out; a rare flake can still show up.
 - Tested on Linux with libfaketime 0.9.10. macOS is untested and probably does not work: `clockprobe` starts tests through
   `/bin/sh`, and System Integrity Protection removes `DYLD_*` variables when a protected system binary such as `/bin/sh` starts.
