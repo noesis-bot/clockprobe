@@ -95,7 +95,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--timeout", type=float, default=600, help="seconds per command (default 600)")
     p.add_argument("--baseline-runs", type=int, default=2, help="baseline repetitions; tests that differ are not judged (default 2)")
     p.add_argument("--resolution", default="1h", help="bisection resolution, e.g. 1h, 10m; 0 to skip bisection (default 1h)")
-    p.add_argument("--fake-stat", action="store_true", help="also shift file timestamps (off by default: causes false alarms)")
+    p.add_argument("--fake-stat", action="store_true", help="also shift file timestamps as stat()/lstat()/fstat() report them, not statx()/fstatat() (off by default: causes false alarms)")
     p.add_argument("--no-confirm", action="store_true",
                    help="do not re-run red results (baseline, scenario and bisection runs) with the other file-time mode")
     p.add_argument("--libfaketime", help="path to libfaketime (default: search common locations, $CLOCKPROBE_LIBFAKETIME)")

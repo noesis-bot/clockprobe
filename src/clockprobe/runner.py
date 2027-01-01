@@ -48,11 +48,15 @@ def find_libfaketime(explicit: Optional[str] = None) -> Optional[str]:
 def clock_env(base_env: Dict[str, str], lib: str, instant: dt.datetime, tz: Optional[str],
               fake_stat: bool = False) -> Dict[str, str]:
     """Environment whose processes see `instant` (offset rounded up to the next whole second) plus the real time elapsed since the
-    environment was built (per the libfaketime docs, a relative FAKETIME offset keeps the clock running).
+    environment was built (a relative FAKETIME offset keeps the clock running; measured, see docs/measurements/).
 
     The offset is relative to the real clock at the moment the environment is built, so it is unambiguous across DST changes.
-    File timestamps are NOT shifted by default (NO_FAKE_STAT=1). Both modes cause false alarms: unshifted, a freshly written file
-    looks as old as the clock offset; shifted, an mtime set from the clock and read back carries the offset twice. Red results are
+    By default stat() reports file times unshifted (NO_FAKE_STAT=1); fake_stat shifts what stat(), lstat() and fstat() report, but not
+    statx() or fstatat(); GNU stat, ls and find showed the real time in both modes (measured with libfaketime 0.9.10, see
+    docs/measurements/). In the measured cases the mode made no
+    difference on disk: `touch` on a new file and os.utime() without times in the test wrote the shifted time in both modes (measured with
+    libfaketime 0.9.10 and GNU touch, see docs/measurements/; other ways of setting file times were not measured). Both modes cause false alarms: unshifted, a freshly written file
+    is off by the clock offset (that much older when the clock is moved forward, that much newer when it is moved back); shifted, an mtime set from the clock and read back with stat(), lstat() or fstat() carries the offset twice (measured for the same two cases with os.stat). Red results are
     re-run in the other mode unless --no-confirm is given.
     """
     env = dict(base_env)
@@ -63,9 +67,9 @@ def clock_env(base_env: Dict[str, str], lib: str, instant: dt.datetime, tz: Opti
     # Do not set FAKETIME_DONT_FAKE_MONOTONIC: observed with libfaketime 0.9.10 and Python 3.11+, time.sleep() then failed with
     # EINVAL, which turned tests that sleep red.
     env.pop("FAKETIME_DONT_FAKE_MONOTONIC", None)
-    env["FAKETIME_DONT_RESET"] = "1"            # per the libfaketime docs: child processes keep the start time instead of resetting it
+    env["FAKETIME_DONT_RESET"] = "1"            # kept; with relative +/-10 day offsets it made no measurable difference (docs/measurements/)
     if fake_stat:
-        env.pop("NO_FAKE_STAT", None)   # removed rather than set to 0: per the libfaketime docs its presence disables stat faking
+        env.pop("NO_FAKE_STAT", None)   # removed rather than set to 0: its presence disables stat faking (NO_FAKE_STAT=0 and empty too, measured)
     else:
         env["NO_FAKE_STAT"] = "1"
     if platform.system() == "Darwin":

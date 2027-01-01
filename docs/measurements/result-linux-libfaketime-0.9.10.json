@@ -1,0 +1,75 @@
+{
+ "libfaketime": "/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1",
+ "libfaketime_package": "libfaketime 0.9.10-2.1",
+ "offset_days": 10,
+ "platform": "Linux-6.18.44-fc-v3140-x86_64-with-glibc2.39",
+ "touch": "touch (GNU coreutils) 9.4",
+ "time": "2026-12-21T11:55:17+00:00",
+ "measurements": [
+  {
+   "statement": "a relative FAKETIME offset keeps the clock running",
+   "verdict": "confirmed",
+   "evidence": "process sees an offset of 10.0 days; time.sleep(2) moves the faked clock by 2.000 s"
+  },
+  {
+   "statement": "child processes inherit the shifted, running clock",
+   "verdict": "confirmed",
+   "evidence": "grandchild started 2 s later (through /bin/sh and sh -c, environment passed on unchanged): offset 10.0 days, 2.023 s after the first process"
+  },
+  {
+   "statement": "FAKETIME_DONT_RESET=1 makes child processes keep the start time instead of resetting it",
+   "verdict": "no measurable effect for '+N' and '-N'",
+   "evidence": "offset +10 d, DONT_RESET=1: gap 2.023 s, grandchild offset 10.0 d; offset +10 d, DONT_RESET=unset: gap 2.018 s, grandchild offset 10.0 d; offset -10 d, DONT_RESET=1: gap 2.024 s, grandchild offset -10.0 d; offset -10 d, DONT_RESET=unset: gap 2.022 s, grandchild offset -10.0 d"
+  },
+  {
+   "statement": "file timestamps are not shifted by default (NO_FAKE_STAT=1), shifted with --fake-stat",
+   "verdict": "confirmed for reading with stat()",
+   "evidence": "stat() in the child, file written by the child / created by the parent: default (NO_FAKE_STAT=1) -0.0 / -0.0 days, with --fake-stat 10.0 / 10.0 days."
+  },
+  {
+   "statement": "a file the test only writes (open/write) keeps the real mtime on disk in both file-time modes",
+   "verdict": "confirmed",
+   "evidence": "real mtime offset on disk (read by the parent without libfaketime) of the file the child wrote: -0.0 days by default, -0.0 days with --fake-stat"
+  },
+  {
+   "statement": "setting a file time from the clock in the test writes the shifted time to disk in both file-time modes",
+   "verdict": "confirmed for touch on a new file and os.utime() without times",
+   "evidence": "real mtime offset on disk (read by the parent without libfaketime): `touch` on a new file 10.0 days by default, 10.0 days with --fake-stat; os.utime(path) 10.0 / 10.0 days. Other ways of setting file times (explicit times, touch on an existing file, other tools) were not measured."
+  },
+  {
+   "statement": "--fake-stat shifts file times only for some ways of reading them",
+   "verdict": "confirmed: shifted for os.stat, os.lstat, os.fstat, date -r; real time for statx(), fstatat(), stat -c %Y, ls --time-style=+%s, find -printf %T@",
+   "evidence": "offset in days of a file the parent created, read in the child (default / --fake-stat): os.stat -0.0 / 10.0; os.lstat -0.0 / 10.0; os.fstat -0.0 / 10.0; statx() -0.0 / -0.0; fstatat() -0.0 / -0.0; stat -c %Y -0.0 / -0.0; ls --time-style=+%s -0.0 / -0.0; find -printf %T@ -0.0 / -0.0; date -r -0.0 / 10.0. Other ways (other languages' runtimes, raw system calls) were not measured."
+  },
+  {
+   "statement": "with --fake-stat, an mtime set from the clock and read back carries the offset twice",
+   "verdict": "confirmed for touch on a new file and os.utime() without times",
+   "evidence": "stat() offset in days, touch / os.utime(), same child then second child: with --fake-stat 20.0 / 20.0, 20.0 / 20.0; default (NO_FAKE_STAT=1) 10.0 / 10.0, 10.0 / 10.0"
+  },
+  {
+   "statement": "NO_FAKE_STAT disables stat faking by its presence, so --fake-stat removes it rather than setting it to 0",
+   "verdict": "confirmed",
+   "evidence": "stat() in the child on a file of the parent, offset in days by value of NO_FAKE_STAT: unset 10.0, empty -0.0, 0 -0.0, 1 -0.0"
+  },
+  {
+   "statement": "statically linked binaries keep the real time",
+   "verdict": "confirmed",
+   "evidence": "same C program (time(NULL)): static offset -0.0 days, dynamic 10.0 days. Services outside the process tree were not measured."
+  },
+  {
+   "statement": "tests that set LD_PRELOAD themselves start subprocesses without libfaketime",
+   "verdict": "confirmed when the test replaces or removes LD_PRELOAD; an added library that does not intercept time functions keeps it",
+   "evidence": "own library /lib/x86_64-linux-gnu/libm.so.6; child offset in days: removed -0.0, replaced -0.0, own before 10.0, own after 10.0, unchanged 10.0"
+  },
+  {
+   "statement": "local_zone_name() returns None for names without a slash other than UTC, such as CET",
+   "verdict": "confirmed (this tzdata)",
+   "evidence": "CET: realpath CET -> local_zone_name None; EST: realpath EST -> local_zone_name None; Europe/Berlin: realpath Europe/Berlin -> local_zone_name 'Europe/Berlin'; UTC: realpath Etc/UTC -> local_zone_name 'Etc/UTC'. zoneinfo/CET is a regular file; other tzdata packages not measured"
+  },
+  {
+   "statement": "System Integrity Protection removes DYLD_* variables when a protected system binary such as /bin/sh starts",
+   "verdict": "unclear (not measurable here)",
+   "evidence": "needs macOS with SIP enabled; this run was on Linux"
+  }
+ ]
+}
