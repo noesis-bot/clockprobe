@@ -16,7 +16,7 @@ except ImportError:  # pragma: no cover - Python < 3.9
 
 UTC = dt.timezone.utc
 
-# Zones at the extremes of the UTC offset range: whatever date the base zone has, one of these has a different one.
+# UTC and two zones 25 hours apart (UTC+14, UTC-11): whatever date the base zone has, one of these has a different one.
 EXTREME_ZONES = ["UTC", "Pacific/Kiritimati", "Pacific/Pago_Pago"]
 # Zone names with a constant offset of 0 (UTC itself and the tz database links to Etc/UTC or Etc/GMT); such a base zone already is UTC.
 UTC_ALIASES = {"UTC", "Etc/UTC", "Etc/UCT", "UCT", "Etc/Universal", "Universal", "Etc/Zulu", "Zulu", "Etc/GMT", "GMT", "Etc/GMT+0",
@@ -81,7 +81,7 @@ def parse_base(text: Optional[str], tz: Optional[str]) -> dt.datetime:
 
 
 def next_midnight(base: dt.datetime, tz: Optional[str]) -> dt.datetime:
-    """First local midnight after base (in the zone tz), as an aware datetime."""
+    """Midnight at the start of the calendar day after base (in the zone tz), as an aware datetime."""
     z = zone(tz)
     local = base.astimezone(z)
     day = local.date() + dt.timedelta(days=1)
@@ -119,7 +119,7 @@ def parse_at(spec: str, base: dt.datetime, tz: Optional[str]) -> Scenario:
     m = _REL.match(s)
     if m:
         delta = dt.timedelta(seconds=float(m.group(1)) * _UNIT[m.group(2)])
-        if m.group(2) in "dw":   # calendar days: same local wall time across a DST change when tz is an IANA zone (without one: 24-hour steps at the current UTC offset), unless it does not exist on the target day
+        if m.group(2) in "dw":   # added to the local wall time, so across a DST change a day is not always 24 hours (without an IANA zone it is)
             z = zone(tz)
             local = base.astimezone(z).replace(tzinfo=None) + delta
             inst = local.replace(tzinfo=z)
@@ -142,7 +142,7 @@ def parse_at(spec: str, base: dt.datetime, tz: Optional[str]) -> Scenario:
     if s == "dst":
         tr = dst_transitions(base, tz)
         if not tr:
-            raise ValueError(f"zone {tz or 'local'} has no offset change in the next year")
+            raise ValueError(f"zone {tz or 'local'} has no offset change in the next 400 days")
         return Scenario("after next DST change", tr[0].astimezone(UTC) + dt.timedelta(minutes=30), tz)  # in UTC: wall-time
         # addition would reset fold and put a fall-back scenario 30 minutes before the change
     try:
@@ -165,7 +165,7 @@ def default_matrix(base: dt.datetime, tz: Optional[str], specs: Optional[List[st
         try:
             sc = parse_at(spec, base, tz)
         except ValueError:
-            if spec == "dst":     # zones without DST simply have no DST scenario
+            if spec == "dst":     # no offset change found: no DST scenario
                 continue
             raise
         if sc.instant > base.astimezone(UTC):
