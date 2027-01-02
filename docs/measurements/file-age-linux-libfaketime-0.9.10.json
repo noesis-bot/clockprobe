@@ -1,0 +1,35 @@
+{
+  "platform": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+  "libfaketime": "/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1",
+  "libfaketime_package": "0.9.10-2.1",
+  "expected": {
+    "written_age_h": 0,
+    "set_21h_back_age_h": 21
+  },
+  "runs": [
+    {
+      "offset_days": 2,
+      "fake_stat": false,
+      "written_age_h": 48.0,
+      "set_21h_back_age_h": 21.0
+    },
+    {
+      "offset_days": 2,
+      "fake_stat": true,
+      "written_age_h": 0.0,
+      "set_21h_back_age_h": -27.0
+    },
+    {
+      "offset_days": -2,
+      "fake_stat": false,
+      "written_age_h": -48.0,
+      "set_21h_back_age_h": 21.0
+    },
+    {
+      "offset_days": -2,
+      "fake_stat": true,
+      "written_age_h": 0.0,
+      "set_21h_back_age_h": 69.0
+    }
+  ]
+}
