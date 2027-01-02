@@ -1,0 +1,145 @@
+{
+ "system": "Linux-6.18.44-fc-v5705-x86_64-with-glibc2.39",
+ "libfaketime_package": "0.9.10-2.1",
+ "date_utc": "2026-12-26T14:09:24+00:00",
+ "endings": {
+  "normal exit": {
+   "runs": 20,
+   "files_left_per_run": [
+    0
+   ]
+  },
+  "_exit": {
+   "runs": 20,
+   "files_left_per_run": [
+    2
+   ]
+  },
+  "exec": {
+   "runs": 20,
+   "files_left_per_run": [
+    2
+   ]
+  },
+  "SIGKILL": {
+   "runs": 20,
+   "files_left_per_run": [
+    2
+   ]
+  },
+  "_exit in a child with inherited files": {
+   "runs": 20,
+   "files_left_per_run": [
+    0
+   ]
+  }
+ },
+ "collisions": [
+  {
+   "inherits": "nothing",
+   "two_files_with_its_own_pid": false,
+   "runs": 20,
+   "failed": 0,
+   "message": ""
+  },
+  {
+   "inherits": "nothing",
+   "two_files_with_its_own_pid": true,
+   "runs": 20,
+   "failed": 0,
+   "message": ""
+  },
+  {
+   "inherits": "files it may open",
+   "two_files_with_its_own_pid": false,
+   "runs": 20,
+   "failed": 0,
+   "message": ""
+  },
+  {
+   "inherits": "files it may open",
+   "two_files_with_its_own_pid": true,
+   "runs": 20,
+   "failed": 0,
+   "message": ""
+  },
+  {
+   "inherits": "files of another user",
+   "two_files_with_its_own_pid": false,
+   "runs": 20,
+   "failed": 0,
+   "message": ""
+  },
+  {
+   "inherits": "files of another user",
+   "two_files_with_its_own_pid": true,
+   "runs": 20,
+   "failed": 20,
+   "message": "libfaketime: In ft_shm_init(), sem_open failed and recreation attempts failed: Permission denied"
+  },
+  {
+   "inherits": "names of removed files",
+   "two_files_with_its_own_pid": false,
+   "runs": 20,
+   "failed": 0,
+   "message": ""
+  },
+  {
+   "inherits": "names of removed files",
+   "two_files_with_its_own_pid": true,
+   "runs": 20,
+   "failed": 20,
+   "message": "libfaketime: In ft_shm_init(), sem_open failed and recreation attempts failed: No such file or directory"
+  }
+ ],
+ "by_chance": [
+  {
+   "files_for_every_second_pid": false,
+   "runs": 200,
+   "failed": 0
+  },
+  {
+   "files_for_every_second_pid": true,
+   "runs": 200,
+   "failed": 100
+  }
+ ],
+ "background": [
+  {
+   "child_runs_as": "same user",
+   "swept_while_running": false,
+   "runs": 5,
+   "background_process_had_them_mapped": 5,
+   "files_removed": 0,
+   "child_ok_and_shifted": 5,
+   "child_made_its_own": 0
+  },
+  {
+   "child_runs_as": "same user",
+   "swept_while_running": true,
+   "runs": 5,
+   "background_process_had_them_mapped": 5,
+   "files_removed": 10,
+   "child_ok_and_shifted": 5,
+   "child_made_its_own": 5
+  },
+  {
+   "child_runs_as": "other user",
+   "swept_while_running": false,
+   "runs": 5,
+   "background_process_had_them_mapped": 5,
+   "files_removed": 0,
+   "child_ok_and_shifted": 5,
+   "child_made_its_own": 5
+  },
+  {
+   "child_runs_as": "other user",
+   "swept_while_running": true,
+   "runs": 5,
+   "background_process_had_them_mapped": 5,
+   "files_removed": 10,
+   "child_ok_and_shifted": 5,
+   "child_made_its_own": 5
+  }
+ ]
+}
