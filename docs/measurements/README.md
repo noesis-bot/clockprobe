@@ -27,4 +27,44 @@ python3 docs/measurements/messen.py > result.json   # needs libfaketime and gcc;
 | `local_zone_name()` returns `None` for `CET` | confirmed for this tzdata (`zoneinfo/CET` is a regular file) |
 | macOS SIP removes `DYLD_*` when `/bin/sh` starts | not measured; needs a Mac with SIP enabled |
 
+## Files left in `/dev/shm`
+
+`leftovers.py` measures what libfaketime leaves in `/dev/shm`, when that breaks a later process, and what the sweep in
+`src/clockprobe/runner.py` does to a background process. It needs libfaketime, root on Linux (it chooses process ids) and a throwaway environment:
+
+```sh
+python3 docs/measurements/leftovers.py > leftovers.json
+```
+
+`leftovers-linux-libfaketime-0.9.10.json` is one run on Linux x86_64, glibc 2.39, libfaketime 0.9.10 (Ubuntu package 0.9.10-2.1):
+
+| Question | Result on that setup |
+| --- | --- |
+| Files left by a process that inherited none | none after a normal exit; two after `_exit`, `exec` or `SIGKILL` (20 of 20 runs each) |
+| Files left by a child that could open the inherited ones and calls `_exit` | none under its own PID (20 runs) |
+| `date` with two files of its own PID present | fails 20 of 20 times if it inherited files of another user or the names of removed files; 0 of 20 if it inherited nothing or files it may open |
+| The same without files of its own PID | 0 of 20 failures in all four cases |
+| `date` as another user with inherited files it cannot open, PIDs assigned by the kernel, files prepared for every second one of the next 4000 PIDs | fails 100 of 200 times; 0 of 200 without prepared files |
+| Sweep while a background process has the files mapped | a child it starts afterwards makes its own files and runs with the shifted clock, as the same user and as another one (5 of 5 each) |
+
+## File ages a test sees
+
+`file_age.py` writes a file, reads its age, sets its mtime to 21 hours before the process's own clock and reads the age again, in both
+file-time modes. It needs libfaketime:
+
+```sh
+python3 docs/measurements/file_age.py > file-age.json
+```
+
+`file-age-linux-libfaketime-0.9.10.json` is one run with the same versions of glibc and the libfaketime package:
+
+| Mode, offset | Age of the file just written (expected 0 h) | Age after setting it 21 h back (expected 21 h) |
+| --- | --- | --- |
+| default, `+2` days | 48 h | 21 h |
+| `--fake-stat`, `+2` days | 0 h | -27 h |
+| default, `-2` days | -48 h | 21 h |
+| `--fake-stat`, `-2` days | 0 h | 69 h |
+
+Each mode gets one of the two wrong, so a test that checks both can be red in both modes.
+
 Runs on other setups, especially macOS, are welcome as additional result files.
