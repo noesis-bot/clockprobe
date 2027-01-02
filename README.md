@@ -53,8 +53,8 @@ and the test was red every night between 00:00 and 01:00 Berlin time. A sweep ov
   runs and bisection steps alike, and its clock keeps running, so the flip point is measured at the start of the command that
   runs the test; for a long command, such as a whole JUnit suite, it can be off by up to that command's run time.
 - **File times:** shifting file timestamps or not can both cause false alarms. By default what `stat()` reports is not shifted (`--fake-stat` shifts it; what the test writes to disk can be shifted in both
-  modes, see Limits); red results of
-  baseline and scenario runs are re-run with the other mode, and a test green at the base time that passes there is not counted as a
+  modes, see Limits); red test results of
+  baseline and scenario runs are re-run with the other mode (not a `--junit` command that gave no test results at all), and a test green at the base time that passes there is not counted as a
   flip but reported apart as a likely file-time artefact (`--no-confirm` skips this).
 - **`--copy`** runs every pass in a fresh copy of the working directory, for suites that write into their checkout.
 
@@ -86,9 +86,10 @@ are in `clockprobe --help`, with examples of the scenario specs (relative specs 
 
 ## Limits
 
-- **Cost:** every scenario runs the whole suite once, plus two baseline runs, a few bisection runs per flipped test, a re-run of red
-  results in the other file-time mode, and one run without libfaketime of the tests red at the base time. With `--junit` every
-  bisection and re-run repeats the whole suite.
+- **Cost:** every scenario runs the whole suite once, plus two baseline runs, a few bisection runs per flipped test, one more run at
+  the base time, per scenario, of the commands with tests that passed the baseline runs and are red for the first time (in both
+  file-time modes, unless `--no-confirm` is given), a re-run of red test results in the other file-time mode, and one run
+  without libfaketime of the tests red at the base time (both not for a `--junit` command that gave no test results). With `--junit` every bisection and re-run repeats the whole suite.
 - **What libfaketime cannot reach:** statically linked binaries keep the real time (measured), and so do services outside the process
   tree (a database server, a remote API), since `clockprobe` only changes the environment of the test command.
 - **File times set to "now" by the test can be shifted on disk.** The file-time mode changes what `stat()`, `lstat()` and `fstat()` report, not what `statx()` or `fstatat()` report
@@ -97,11 +98,25 @@ are in `clockprobe --help`, with examples of the scenario specs (relative specs 
   cases it did not change what was written. A file the test merely writes kept the real mtime on disk in both modes, but GNU `touch`
   (coreutils 9.4) on a new file and `os.utime()` without times (utimensat with the current time) inside the test wrote the shifted time in both modes, so without `--copy` a test that touches files in its checkout
   can leave shifted timestamps there (measured with `+10` days; other ways of setting file times were not measured).
+- **A test that checks both kinds of file age can be red in both file-time modes** and, if it is green at the base time, is then
+  reported as a flip although it does not depend on the date. In the default mode a file the test has just written looks as old as the
+  clock was moved; with `--fake-stat` an mtime the test computes from its own clock and sets with `os.utime()` is off by the same
+  amount (both measured with `+2` and `-2` days, see [docs/measurements](docs/measurements/README.md)). A new test in the suite this
+  tool was built for was such a false alarm on 28 December 2026. If the lines shown for a flip are about file ages, check the test
+  before you look for a date bomb.
 - **Tests that replace or remove `LD_PRELOAD`** (on Linux; on macOS `clockprobe` sets `DYLD_INSERT_LIBRARIES` instead, not measured) start subprocesses without libfaketime, and the mix of real and shifted time can fail.
-  This was the one false alarm in the suite this tool was built for. A test that adds its own library before or after the inherited
+  This was the one false alarm left in a run over the suite this tool was built for on 24 December 2026. A test that adds its own library before or after the inherited
   `$LD_PRELOAD`, or passes it on unchanged, keeps libfaketime (measured with `libm.so.6`; libraries that intercept time functions
   themselves were not measured).
-- **Not a flaky-test detector.** Two baseline runs keep obvious flakes out; a rare flake can still show up.
+- **Files in `/dev/shm`:** with libfaketime 0.9.10 on Linux, a process that calls `exec` or `_exit` or is killed can leave two small
+  files there, named after its PID. A later process that gets the same PID and cannot open the files it inherited (they belong to another
+  user, or are gone) then exits with an error (measured, see [docs/measurements](docs/measurements/README.md)). After each command,
+  `clockprobe` removes the new files whose PID is no longer in use in its own PID namespace, as far as it may delete them (a process in
+  another PID namespace that shares `/dev/shm`, such as a container, is not recognised). Files that were there before stay; the more there are, the more often a new process meets one with its PID.
+- **Not a flaky-test detector.** Two baseline runs keep obvious flakes out. A test that passed them and is then red under a shifted clock
+  (in both file-time modes, unless `--no-confirm` is given) is run once more at the base time, the first time this happens: if it is red
+  there too, it is listed as unstable, not as a flip. Red in the run's own file-time mode is enough for that, unless the baseline runs
+  already showed that for this test. A rare flake can still show up.
 - Tested on Linux with libfaketime 0.9.10. macOS is untested and probably does not work: `clockprobe` starts tests through
   `/bin/sh`, and System Integrity Protection removes `DYLD_*` variables when a protected system binary such as `/bin/sh` starts.
 
