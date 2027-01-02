@@ -1,15 +1,17 @@
 """Tests for clockprobe. Run: python3 -m unittest discover -s tests (from the project root, with src on PYTHONPATH)."""
 import datetime as dt
 import os
+import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from clockprobe import cli  # noqa: E402
+from clockprobe import cli, runner  # noqa: E402
 from clockprobe.core import bisect, probe  # noqa: E402
 from clockprobe.runner import FAIL, PASS, Case, RunResult, find_libfaketime, parse_junit, run_cases  # noqa: E402
 from clockprobe.scenarios import default_matrix, dst_transitions, parse_at, parse_base, zone  # noqa: E402
@@ -118,6 +120,36 @@ class Probe(unittest.TestCase):
         rep = probe(fake_runner({"flaky": flaky}), BASE, BERLIN, default_matrix(BASE, BERLIN, specs=["+1d"], zones=[]))
         self.assertEqual(rep.unstable, ["flaky"])
         self.assertEqual(rep.flips, [])
+
+    def test_red_again_at_the_base_time_is_unstable_not_flipped(self):
+        # Green in both baseline runs, then red whatever the clock says (a test that breaks at random): not a flip.
+        state = {"n": 0}
+
+        def breaks_later(t):
+            state["n"] += 1
+            return state["n"] <= 2
+        run = fake_runner({"shaky": breaks_later, "bomb": lambda t: t < BASE + dt.timedelta(hours=1)})
+        rep = probe(run, BASE, BERLIN, default_matrix(BASE, BERLIN, specs=["+1d", "+7d"], zones=[]), resolution=None)
+        self.assertEqual(rep.unstable, ["shaky"])
+        self.assertEqual([f.test for f in rep.flips], ["bomb", "bomb"])
+        self.assertEqual(rep.scenarios[0]["flipped"], ["bomb"])
+        rechecks = [only for instant, _, only in run.calls if instant == BASE and only is not None]
+        self.assertEqual(rechecks, [["bomb", "shaky"]])   # once per test, not once per scenario
+
+    def test_recheck_red_in_one_file_time_mode_is_unstable(self):
+        # Breaks at random after the baseline: red in the scenario in both modes, at the re-check red in one mode and green in the other.
+        # "touchy" is red in the first mode at every time (a file-time artefact), so red there says nothing new: its flip has to stay.
+        state = {"n": 0}
+
+        def shaky(t):
+            state["n"] += 1
+            return state["n"] <= 2
+        soon = BASE + dt.timedelta(hours=1)
+        run = fake_runner({"shaky": shaky, "touchy": lambda t: False})
+        confirm = fake_runner({"shaky": lambda t: t < soon, "touchy": lambda t: t < soon})
+        rep = probe(run, BASE, BERLIN, default_matrix(BASE, BERLIN, specs=["+1d"], zones=[]), resolution=None, confirm=confirm)
+        self.assertEqual(rep.unstable, ["shaky"])
+        self.assertEqual([f.test for f in rep.flips], ["touchy"])
 
     def test_utc_vs_local_date_found_by_midnight(self):
         # The test compares the UTC date with the local date: red between local midnight and 01:00 in Berlin (winter).
@@ -234,6 +266,34 @@ class FreshClockPerCommand(unittest.TestCase):
         self.assertEqual(len(calls), 2)
 
 
+class SharedMemoryFiles(unittest.TestCase):
+    def test_sweep_removes_only_new_files_of_dead_processes(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(runner, "SHM_DIR", d):
+            dead = subprocess.Popen(["true"])
+            dead.wait()
+            old, new = f"faketime_shm_{dead.pid}", f"sem.faketime_sem_{dead.pid}"
+            alive, other = f"faketime_lock_{os.getpid()}", "PostgreSQL.123"
+            Path(d, old).touch()
+            before = runner.shm_files()
+            for n in (new, alive, other):
+                Path(d, n).touch()
+            self.assertEqual(runner.sweep_shm(before), 1)
+            self.assertEqual(sorted(os.listdir(d)), sorted([old, alive, other]))
+
+    @unittest.skipUnless(find_libfaketime() and os.path.isdir("/dev/shm") and os.path.isdir("/proc/self"), "needs libfaketime on Linux")
+    def test_a_command_that_ends_with_os_exit_leaves_nothing_behind(self):
+        before = runner.shm_files()
+        env = lambda: runner.clock_env(dict(os.environ), find_libfaketime(), BASE, BERLIN)  # noqa: E731
+        code = "import os; os._exit(0)"
+        subprocess.run([sys.executable, "-c", code], env=env())
+        left = runner.shm_files() - before
+        self.assertEqual(len(left), 2, "libfaketime no longer leaves files behind; is the sweep still needed?")
+        runner.sweep_shm(before)
+        rr = run_cases([Case("x", f"{sys.executable} -c '{code}'")], env, None, 60)
+        self.assertEqual(rr.results, {"x": PASS})
+        self.assertEqual(runner.shm_files() - before, set())
+
+
 class Junit(unittest.TestCase):
     def test_parse(self):
         xml = textwrap.dedent("""\
@@ -319,7 +379,7 @@ class CliErrors(unittest.TestCase):
             self.assertEqual(code, 2, argv)
 
     def test_unknown_tz_with_aware_base_is_exit_2(self):
-        # An aware --base and a relative --at never need the zone; it must still be checked before any run.
+        # No run needs to start to find this: an unknown --tz is checked first.
         code, err = self._main(["--tz", "Foo/Bar", "--base", "2026-10-29T12:00+01:00", "--at", "+3h", "--list"])
         self.assertEqual(code, 2)
         self.assertIn("Foo/Bar", err)
