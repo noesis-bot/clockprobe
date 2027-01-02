@@ -10,7 +10,7 @@ measured. It uses `clock_env()`,
 Usage: python3 docs/measurements/messen.py   (needs libfaketime and gcc; without a static libc the
 static-binary record is "unclear"). Prints one JSON document with one
 record per statement.
-Results hold for the platform, libfaketime library and package version ("unknown" if no package manager knows the file;
+Results hold for the platform, libfaketime library and package version ("unknown" if neither dpkg nor rpm knows the file;
 note it by hand then) and offset recorded in the output, nothing more.
 """
 import datetime as dt, json, os, platform, shutil, subprocess, sys, tempfile, time
@@ -47,7 +47,7 @@ def offset(t):
 PY = shutil.which("python3")
 TOUCH = subprocess.run(["touch", "--version"], capture_output=True, text=True).stdout.splitlines()[:1]
 def lib_version():
-    """Package version of libfaketime if a package manager knows the library file, else "unknown" (note it by hand then)."""
+    """Package version of libfaketime if dpkg or rpm knows the library file, else "unknown" (note it by hand then)."""
     for cmd in (["dpkg-query", "-S", LIB], ["rpm", "-qf", LIB]):
         try:
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
