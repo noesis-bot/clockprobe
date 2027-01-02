@@ -29,7 +29,7 @@ class Report:
     base: str
     tz: Optional[str]
     baseline: Dict[str, str]
-    unstable: List[str] = field(default_factory=list)       # passed in one baseline run, did not pass (failed, skipped, missing) in another
+    unstable: List[str] = field(default_factory=list)       # passed in one baseline run, did not pass (failed, skipped, missing) in another, or red when re-run at the base time after its first red in a scenario (details in probe())
     baseline_red: List[str] = field(default_factory=list)   # red already at the base time: not judged
     harness_red: List[str] = field(default_factory=list)    # of those: green without libfaketime at the real current time, so possibly broken by the harness (or just by the base date)
     flips: List[Flip] = field(default_factory=list)
@@ -92,10 +92,12 @@ def probe(runner: Runner, base: dt.datetime, tz: Optional[str], scenarios: List[
           baseline_runs: int = 2, resolution: Optional[dt.timedelta] = dt.timedelta(hours=1),
           log: Callable[[str], None] = lambda s: None, confirm: Optional[Runner] = None,
           plain: Optional[Callable] = None) -> Report:
-    """confirm: the same runner with the other file-time mode (libfaketime shifts stat() results or not). A test that is red in one
-    mode and green in the other most likely fails because of how file times are faked (possibly it is flaky); in baseline runs every test
+    """confirm: the same runner with the other file-time mode (libfaketime shifts stat() results or not). A test that is red in the
+    run's own mode and green in the other most likely fails because of how file times are faked (possibly it is flaky); in baseline runs every test
     of this kind is reported apart (whatever its baseline state), in scenario runs only baseline-green ones not already reported for the
-    baseline; in bisection steps it counts as green."""
+    baseline; in bisection steps it counts as green. The
+    re-check at the base time works the same way, except that red in the run's own mode can already make a test unstable (see below).
+    For a test that is green in the run's own mode, a result in the other mode is ignored."""
     run = judged(runner, confirm)
     runs: List[RunResult] = []
     base_art: set = set()
@@ -128,6 +130,7 @@ def probe(runner: Runner, base: dt.datetime, tz: Optional[str], scenarios: List[
     def single(instant, tz_, only):
         return run(instant, tz_, only)[0]
 
+    rechecked: set = set()         # tests already re-run at the base time after their first red
     known: Dict[str, tuple] = {}   # test -> (last_green, first_red, steps) from an earlier scenario
 
     for sc in scenarios:
@@ -135,6 +138,19 @@ def probe(runner: Runner, base: dt.datetime, tz: Optional[str], scenarios: List[
         r, art = run(sc.instant, sc.tz, None)
         rep.errors.extend(r.errors)
         red = [t for t in green if r.results.get(t) == FAIL]
+        # A test that is red here may also be red at the base time now and then (a flaky test, or one libfaketime breaks at random), and
+        # the baseline runs may have missed that: run it once more at the base time before it counts as a flip. Red there in the
+        # run's own file-time mode is enough to call it unstable, even if the other mode passes, unless the baseline runs already showed
+        # that it is red in that mode only. (The other mode only counts for tests that are red in the first.)
+        new = [t for t in red if t not in rechecked]
+        if new:
+            rechecked.update(new)
+            again, again_art = run(base, tz, new)
+            rep.errors.extend(again.errors)
+            shaky = [t for t in new if again.results.get(t) == FAIL or (t in again_art and t not in base_art)]
+            rep.unstable = sorted(rep.unstable + shaky)
+            green = [t for t in green if t not in shaky]
+            red = [t for t in red if t not in shaky]
         art = [t for t in art if t in green and t not in base_art]
         for t in art:
             rep.artefacts.append(Flip(test=t, scenario=sc.label, at=sc.local().isoformat(), tz=sc.tz))
