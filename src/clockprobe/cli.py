@@ -48,8 +48,8 @@ def _allow_negative_specs(argv: List[str]) -> List[str]:
 
 
 def local_zone_name(localtime: str = "/etc/localtime") -> Optional[str]:
-    """IANA name of the system zone from the /etc/localtime symlink (Linux, macOS), or None (also for names
-    without a slash other than UTC, such as CET). Without a name the local zone is only a
+    """IANA name of the system zone that /etc/localtime resolves to after all symlinks (Linux, macOS), or None (also if the resolved
+    name has no slash and is not UTC, such as CET where the tz database ships it as a regular file). Without a name the local zone is only a
     fixed UTC offset, and the DST scenario cannot be built."""
     try:
         target = os.path.realpath(localtime)
@@ -83,7 +83,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tz", default=os.environ.get("TZ") or None, help="time zone of the baseline (IANA name; default: $TZ, else the zone /etc/localtime resolves to if that name contains a slash or is UTC; otherwise the current local UTC offset without DST)")
     p.add_argument("--at", action="append", metavar="SPEC", help=f"clock scenario (repeatable; default: {' '.join(DEFAULT_SPECS)})")
     p.add_argument("--zone", action="append", metavar="TZ",
-                   help=f"also run at the base time in this zone (repeatable; skipped if it is the base zone; default: {' '.join(EXTREME_ZONES)}); --zone none for none")
+                   help=f"also run at the base time in this zone (repeatable; skipped if it has the same name as the base zone, UTC aliases count as UTC; default: {' '.join(EXTREME_ZONES)}); --zone none for none")
     p.add_argument("--junit", action="store_true",
                    help="the command after -- writes JUnit XML to {junit}; each distinct classname::name of a <testcase> is one test (duplicates are merged, red wins; not for --cmd/--each)")
     p.add_argument("--each", metavar="GLOB", help="one test per matching file, run with --runner")
@@ -97,7 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--resolution", default="1h", help="bisection resolution, e.g. 1h, 10m; 0 to skip bisection (default 1h)")
     p.add_argument("--fake-stat", action="store_true", help="also shift file timestamps as stat()/lstat()/fstat() report them, not statx()/fstatat() (off by default: causes false alarms)")
     p.add_argument("--no-confirm", action="store_true",
-                   help="do not re-run red results (baseline, scenario and bisection runs) with the other file-time mode")
+                   help="do not re-run red test results with the other file-time mode")
     p.add_argument("--libfaketime", help="path to libfaketime (default: search common locations, $CLOCKPROBE_LIBFAKETIME)")
     p.add_argument("--json", metavar="FILE", help="write the report as JSON")
     p.add_argument("--list", action="store_true", help="only print the scenarios")
